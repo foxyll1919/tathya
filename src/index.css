@@ -633,6 +633,9 @@ body {
   box-shadow: var(--shadow-2);
   cursor: pointer;
   touch-action: manipulation;
+  /* Must outrank .feed__stage, whose padding box covers the FAB area and
+     would otherwise swallow the click. */
+  z-index: var(--z-chrome);
   transition: transform var(--dur-fast) var(--ease-out);
 }
 
