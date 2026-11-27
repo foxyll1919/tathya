@@ -1,5 +1,41 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Heart, Share2, Plus, MoreHorizontal, Sparkles, Filter } from 'lucide-react';
+import { Heart, Share2, Plus, MoreHorizontal, Sparkles } from 'lucide-react';
+
+const AUTO_ADVANCE_MS = 5000;
+const TICK_MS = 50;
+/* Instagram-style stories cap the visible segments; beyond that the bar
+   becomes unreadable slivers. We show a window around the active quote. */
+const MAX_SEGMENTS = 10;
+
+function usePrefersReducedMotion() {
+  const [reduced, setReduced] = useState(
+    () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  );
+
+  useEffect(() => {
+    const query = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    if (!query) return undefined;
+    const onChange = (event) => setReduced(event.matches);
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }, []);
+
+  return reduced;
+}
+
+function useDocumentHidden() {
+  const [hidden, setHidden] = useState(
+    () => typeof document !== 'undefined' && document.hidden
+  );
+
+  useEffect(() => {
+    const onVisibilityChange = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, []);
+
+  return hidden;
+}
 
 export default function FeedView({
   quotes,
@@ -15,13 +51,15 @@ export default function FeedView({
   const [progress, setProgress] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const touchStartTime = useRef(0);
-  const progressTimerRef = useRef(null);
+  const elapsedRef = useRef(0);
   const touchHandledRef = useRef(false); // Guard against double-fire (touchend + synthetic mouseup)
 
-  // Filter quotes by favorite status
-  const filteredQuotes = favoritesOnly ? quotes.filter(q => q.favorite) : quotes;
+  const prefersReducedMotion = usePrefersReducedMotion();
+  const documentHidden = useDocumentHidden();
 
-  // Sync index if length changes or goes out of bounds
+  const filteredQuotes = favoritesOnly ? quotes.filter((q) => q.favorite) : quotes;
+
+  // Sync index if the filtered list shrinks under the current position.
   useEffect(() => {
     if (activeQuoteIndex >= filteredQuotes.length && filteredQuotes.length > 0) {
       setActiveQuoteIndex(filteredQuotes.length - 1);
@@ -40,37 +78,37 @@ export default function FeedView({
     setActiveQuoteIndex((prev) => (prev - 1 + filteredQuotes.length) % filteredQuotes.length);
   }, [filteredQuotes.length, setActiveQuoteIndex]);
 
-  // Story Auto-Advance Effect
+  // Auto-advance. Suspends when the tab is hidden, when the reader has asked
+  // for reduced motion, and while the reader is holding the card.
+  const autoAdvance =
+    isPlaying && !prefersReducedMotion && !documentHidden && filteredQuotes.length > 1;
+
+  // A new card starts its own timer; pausing (hold, hidden tab, reduced
+  // motion) freezes it so resuming continues from where it stopped.
   useEffect(() => {
-    if (!isPlaying || filteredQuotes.length === 0) {
-      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-      return;
-    }
+    elapsedRef.current = 0;
+    setProgress(0);
+  }, [activeQuoteIndex]);
 
-    const intervalTime = 50; // Update progress bar every 50ms
-    const totalDuration = 5000; // 5 seconds per quote
-    const step = (intervalTime / totalDuration) * 100;
+  useEffect(() => {
+    if (!autoAdvance) return undefined;
 
-    progressTimerRef.current = setInterval(() => {
-      setProgress((prev) => {
-        if (prev >= 100) {
-          handleNextQuote();
-          return 0;
-        }
-        return prev + step;
-      });
-    }, intervalTime);
+    const id = setInterval(() => {
+      elapsedRef.current += TICK_MS;
+      const pct = (elapsedRef.current / AUTO_ADVANCE_MS) * 100;
+      if (pct >= 100) {
+        handleNextQuote();
+        return;
+      }
+      setProgress(pct);
+    }, TICK_MS);
 
-    return () => {
-      if (progressTimerRef.current) clearInterval(progressTimerRef.current);
-    };
-  }, [isPlaying, activeQuoteIndex, filteredQuotes.length, handleNextQuote]);
+    return () => clearInterval(id);
+  }, [autoAdvance, activeQuoteIndex, handleNextQuote]);
 
-  // Handle Touch/Mouse hold to pause
+  // Hold to pause. A short press is a tap: left edge back, everything else forward.
   const handlePressStart = (e) => {
-    // Avoid pausing if clicking interactive buttons
-    if (e.target.closest('button') || e.target.closest('.action-btn')) return;
-    // Mark touch events so synthetic mouse events are ignored
+    if (e.target.closest('button') || e.target.closest('a')) return;
     if (e.type === 'touchstart') {
       touchHandledRef.current = false;
     }
@@ -79,9 +117,8 @@ export default function FeedView({
   };
 
   const handlePressEnd = (e) => {
-    if (e.target.closest('button') || e.target.closest('.action-btn')) return;
+    if (e.target.closest('button') || e.target.closest('a')) return;
 
-    // If this is a synthetic mouseup after a touchend, skip it
     if (e.type === 'mouseup' && touchHandledRef.current) {
       touchHandledRef.current = false;
       return;
@@ -91,23 +128,36 @@ export default function FeedView({
     }
 
     setIsPlaying(true);
-    
-    // Tap detection (if hold duration was less than 300ms)
+
     const holdDuration = Date.now() - touchStartTime.current;
-    if (holdDuration < 300) {
-      const rect = e.currentTarget.getBoundingClientRect();
-      const x = (e.clientX || (e.changedTouches && e.changedTouches[0].clientX)) - rect.left;
-      
-      // Tap on left 30% goes back, right 70% goes forward
-      if (x < rect.width * 0.3) {
-        handlePrevQuote();
-      } else {
-        handleNextQuote();
-      }
+    if (holdDuration >= 300) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x =
+      (e.clientX || (e.changedTouches && e.changedTouches[0].clientX)) - rect.left;
+
+    if (x < rect.width * 0.3) {
+      handlePrevQuote();
+    } else {
+      handleNextQuote();
     }
   };
 
-  // Auto-sizing typography logic
+  // Keyboard is a first-class path, not a fallback: the tap zones are
+  // invisible, so without this the story is gesture-only.
+  const handleKeyDown = (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      handleNextQuote();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      handlePrevQuote();
+    } else if (e.key === ' ' || e.key === 'Spacebar') {
+      e.preventDefault();
+      setIsPlaying((prev) => !prev);
+    }
+  };
+
   const getQuoteFontSizeClass = (text) => {
     const len = text ? text.length : 0;
     if (len < 60) return 'quote-display';
@@ -117,57 +167,43 @@ export default function FeedView({
 
   if (filteredQuotes.length === 0) {
     return (
-      <div className="flex-1 flex flex-col justify-between p-6 theme-charcoal-solid animate-fade-in" style={{ height: '100%' }}>
-        {/* Simple top line */}
-        <div style={{ marginTop: 'var(--spacing-safe-area-top)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-          <span className="label-caps" style={{ color: 'var(--color-on-surface)', opacity: 0.8 }}>TATHYA</span>
-          <button 
-            onClick={() => setFavoritesOnly(false)} 
-            className="scale-press"
-            style={{ background: 'none', border: 'none', color: 'var(--color-on-surface)', display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}
-          >
-            <Filter size={14} />
-            <span className="label-caps">Show All</span>
-          </button>
+      <div className="feed" style={{ alignItems: 'stretch' }}>
+        <div className="feed__header">
+          <span className="wordmark">Tathya</span>
+          {favoritesOnly && (
+            <button
+              type="button"
+              className="chip chip--lg"
+              onClick={() => setFavoritesOnly(false)}
+            >
+              Show all
+            </button>
+          )}
         </div>
 
-        <div className="flex-1 flex flex-col justify-center items-center text-center gap-6">
-          <div className="glow-on-hover" style={{ width: 80, height: 80, borderRadius: 'var(--rounded-full)', border: '2px dashed rgba(255,255,255,0.3)', display: 'flex', justifyContent: 'center', alignContent: 'center', alignItems: 'center' }}>
-            <Sparkles size={32} style={{ color: 'var(--color-outline)' }} />
+        <div className="empty-state">
+          <div className="empty-state__badge" aria-hidden="true">
+            <Sparkles size={28} strokeWidth={1.5} />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <h2 className="quote-lg" style={{ color: 'var(--color-on-surface)' }}>No Wisdom Found</h2>
-            <p className="attribution" style={{ color: 'var(--color-on-surface-variant)', textTransform: 'none', fontSize: 13 }}>
-              {favoritesOnly 
-                ? "You haven't marked any quotes as favorite yet." 
-                : "Create a timeless visual card of your favorite quotes."}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+            <h2 className="quote-lg">{favoritesOnly ? 'No favorites yet' : 'Nothing here yet'}</h2>
+            <p className="empty-state__text">
+              {favoritesOnly
+                ? 'Tap the heart on a quote to keep it here.'
+                : 'Add your first quote and it becomes a full-screen card.'}
             </p>
           </div>
-          
-          <button 
-            onClick={onOpenAdd} 
-            className="scale-press"
-            style={{ 
-              marginTop: 12,
-              padding: '14px 28px', 
-              borderRadius: 'var(--rounded-xl)', 
-              background: 'white', 
-              color: 'black', 
-              border: 'none', 
-              fontFamily: 'var(--font-label)',
-              fontSize: 12,
-              fontWeight: '700',
-              letterSpacing: '0.1em',
-              textTransform: 'uppercase',
-              cursor: 'pointer',
-              boxShadow: '0 4px 20px rgba(255, 255, 255, 0.15)'
-            }}
-          >
-            Create Quote
-          </button>
+          {favoritesOnly ? (
+            <button type="button" className="btn" onClick={() => setFavoritesOnly(false)}>
+              Browse all quotes
+            </button>
+          ) : (
+            <button type="button" className="btn btn--primary" onClick={onOpenAdd}>
+              <Plus size={16} strokeWidth={2.5} aria-hidden="true" />
+              Add a quote
+            </button>
+          )}
         </div>
-
-        <div style={{ height: 80 }}></div>
       </div>
     );
   }
@@ -175,290 +211,175 @@ export default function FeedView({
   const activeQuote = filteredQuotes[activeQuoteIndex] || filteredQuotes[0];
   if (!activeQuote) return null;
 
+  const total = filteredQuotes.length;
+  const segmentCount = Math.min(total, MAX_SEGMENTS);
+  const segmentStart =
+    segmentCount === total
+      ? 0
+      : Math.min(Math.max(activeQuoteIndex - Math.floor(segmentCount / 2), 0), total - segmentCount);
+
+  const isFavorite = !!activeQuote.favorite;
+
   return (
-    <div 
-      className="flex-1 flex flex-col justify-between relative overflow-hidden transition-all duration-500"
-      style={{ height: '100%', userSelect: 'none' }}
+    <div
+      className="feed"
+      role="region"
+      aria-roledescription="quote story"
+      aria-label="Quote feed. Use arrow keys to move, space to pause."
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       onMouseDown={handlePressStart}
       onMouseUp={handlePressEnd}
       onTouchStart={handlePressStart}
       onTouchEnd={handlePressEnd}
     >
-      {/* Story Progress Indicators at the Top */}
-      <div 
-        style={{ 
-          position: 'absolute',
-          top: 16,
-          left: 'var(--spacing-edge-margin)',
-          right: 'var(--spacing-edge-margin)',
-          display: 'flex',
-          gap: 6,
-          zIndex: 50
-        }}
-      >
-        {filteredQuotes.map((_, idx) => (
-          <div 
-            key={idx} 
-            style={{ 
-              height: 4, 
-              flex: 1, 
-              backgroundColor: 'rgba(255, 255, 255, 0.25)', 
-              borderRadius: 'var(--rounded-full)', 
-              overflow: 'hidden' 
-            }}
-          >
-            <div 
-              style={{ 
-                height: '100%', 
-                backgroundColor: 'var(--text-color, #ffffff)', 
-                width: idx === activeQuoteIndex ? `${progress}%` : idx < activeQuoteIndex ? '100%' : '0%',
-                transition: idx === activeQuoteIndex ? 'none' : 'width 0.2s ease-out'
+      {/* Story progress. Segments are buttons, so the story position is
+          reachable by pointer, keyboard and screen reader. */}
+      <div className="progress">
+        {Array.from({ length: segmentCount }, (_, i) => {
+          const quoteIndex = segmentStart + i;
+          const fill =
+            quoteIndex < activeQuoteIndex ? 100 : quoteIndex === activeQuoteIndex ? progress : 0;
+          return (
+            <button
+              key={quoteIndex}
+              type="button"
+              className="progress__seg"
+              aria-label={`Go to quote ${quoteIndex + 1} of ${total}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setActiveQuoteIndex(quoteIndex);
+                setProgress(0);
               }}
-            />
-          </div>
-        ))}
+            >
+              <span className="progress__bar">
+                <span
+                  className="progress__fill"
+                  style={{
+                    transform: `scaleX(${fill / 100})`,
+                    transition:
+                      quoteIndex === activeQuoteIndex
+                        ? 'none'
+                        : 'transform 200ms var(--ease-out)'
+                  }}
+                />
+              </span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Top Header Controls (Inside Safe Zone) */}
-      <div 
-        style={{ 
-          marginTop: 'var(--spacing-safe-area-top)', 
-          paddingLeft: 'var(--spacing-edge-margin)',
-          paddingRight: 'var(--spacing-edge-margin)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          width: '100%',
-          zIndex: 40
-        }}
-      >
-        <span className="label-caps" style={{ color: 'var(--text-color)', opacity: 0.9 }}>TATHYA</span>
-        
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <button 
-            onClick={(e) => {
-              e.stopPropagation();
-              setFavoritesOnly(!favoritesOnly);
-            }} 
-            className="scale-press"
-            style={{ 
-              background: 'none', 
-              border: 'none', 
-              color: 'var(--text-color)', 
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              padding: 4,
-              opacity: favoritesOnly ? 1 : 0.6
-            }}
-          >
-            <Heart size={20} fill={favoritesOnly ? "currentColor" : "none"} />
-          </button>
-        </div>
-      </div>
-
-      {/* Central Immersive Quote Display */}
-      <div 
-        style={{ 
-          flex: 1, 
-          display: 'flex', 
-          flexDirection: 'column', 
-          justifyContent: 'center', 
-          paddingLeft: 'var(--spacing-edge-margin)',
-          paddingRight: 'var(--spacing-edge-margin)',
-          paddingBottom: 40,
-          zIndex: 10
-        }}
-      >
-        {/* Subtle decorative large quotation mark */}
-        <span 
-          className="quote-display" 
-          style={{ 
-            color: 'var(--text-color)', 
-            opacity: 0.08, 
-            fontSize: 100, 
-            lineHeight: 0, 
-            marginBottom: -20, 
-            fontFamily: 'var(--font-quote)' 
+      <div className="feed__header">
+        <span className="wordmark">Tathya</span>
+        <button
+          type="button"
+          className="chip chip--lg"
+          aria-pressed={favoritesOnly}
+          onClick={(e) => {
+            e.stopPropagation();
+            setFavoritesOnly(!favoritesOnly);
           }}
         >
-          “
-        </span>
-
-        {/* The Quote Card */}
-        <div style={{ position: 'relative' }}>
-          <p 
-            className={getQuoteFontSizeClass(activeQuote.text)} 
-            style={{ 
-              color: 'var(--text-color)', 
-              marginBottom: 24,
-              whiteSpace: 'pre-wrap',
-              textShadow: '0 2px 10px rgba(0,0,0,0.15)'
-            }}
-          >
-            {activeQuote.text}
-          </p>
-
-          {/* Divider and Attribution */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-            <p className="attribution" style={{ color: 'var(--text-color)', opacity: 0.9, lineHeight: 1.2 }}>
-              {activeQuote.author || "Anonymous"}
-            </p>
-            
-            {activeQuote.source && (
-              <span className="label-caps" style={{ color: 'var(--subtext-color)', opacity: 0.7 }}>
-                {activeQuote.source}
-              </span>
-            )}
-          </div>
-
-          {/* Tags */}
-          {activeQuote.tags && activeQuote.tags.length > 0 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 24 }}>
-              {activeQuote.tags.map((tag, i) => (
-                <span 
-                  key={i} 
-                  className="label-caps" 
-                  style={{ 
-                    padding: '4px 10px', 
-                    borderRadius: 'var(--rounded-full)', 
-                    border: '1px solid var(--outline-color, rgba(255,255,255,0.25))',
-                    backgroundColor: 'var(--chip-bg, rgba(255,255,255,0.05))',
-                    color: 'var(--text-color)',
-                    fontSize: 10,
-                    opacity: 0.85
-                  }}
-                >
-                  #{tag.toUpperCase()}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+          <Heart
+            size={14}
+            aria-hidden="true"
+            fill={favoritesOnly ? 'currentColor' : 'none'}
+            strokeWidth={2}
+          />
+          Favorites
+        </button>
       </div>
 
-      {/* Floating Action Overlay & Navigation Buttons */}
-      <div 
-        style={{ 
-          position: 'absolute', 
-          right: 'var(--spacing-edge-margin)', 
-          bottom: 'var(--spacing-safe-area-bottom)', 
-          display: 'flex', 
-          flexDirection: 'column', 
-          alignItems: 'center', 
-          gap: 20, 
-          zIndex: 40 
-        }}
-      >
-        {/* Favorite Icon */}
-        <button 
+      <main className="feed__stage">
+        {/* Keyed so each new card fades in instead of the text popping over
+            the previous quote. Opacity only - no travel. */}
+        <div key={activeQuote.id} className="quote-swap">
+          <span className="quote-mark" aria-hidden="true">
+            &ldquo;
+          </span>
+
+          <p className={getQuoteFontSizeClass(activeQuote.text)}>{activeQuote.text}</p>
+
+          <footer className="quote-meta" style={{ marginTop: 'var(--space-6)' }}>
+            <cite className="attribution">{activeQuote.author || 'Anonymous'}</cite>
+            {activeQuote.source && <span className="label-caps">{activeQuote.source}</span>}
+          </footer>
+
+          {activeQuote.tags && activeQuote.tags.length > 0 && (
+            <ul
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 'var(--space-2)',
+                marginTop: 'var(--space-5)',
+                listStyle: 'none'
+              }}
+            >
+              {activeQuote.tags.map((tag, i) => (
+                <li key={i} className="tag">
+                  {tag}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </main>
+
+      <div className="action-rail">
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label={isFavorite ? 'Remove from favorites' : 'Add to favorites'}
+          aria-pressed={isFavorite}
           onClick={(e) => {
             e.stopPropagation();
             onToggleFavorite(activeQuote.id);
           }}
-          className="scale-press action-btn"
-          style={{ 
-            background: 'rgba(255, 255, 255, 0.1)', 
-            border: '1px solid rgba(255, 255, 255, 0.15)',
-            backdropFilter: 'blur(10px)',
-            color: 'var(--text-color)', 
-            width: 48, 
-            height: 48, 
-            borderRadius: 'var(--rounded-full)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-          }}
         >
-          <Heart size={20} fill={activeQuote.favorite ? "var(--text-color)" : "none"} style={{ color: activeQuote.favorite ? 'var(--accent-color)' : 'inherit' }} />
+          <Heart
+            size={20}
+            aria-hidden="true"
+            fill={isFavorite ? 'currentColor' : 'none'}
+            strokeWidth={1.8}
+          />
         </button>
 
-        {/* Share Icon */}
-        <button 
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="Share this quote"
           onClick={(e) => {
             e.stopPropagation();
             onOpenShare(activeQuote);
           }}
-          className="scale-press action-btn"
-          style={{ 
-            background: 'rgba(255, 255, 255, 0.1)', 
-            border: '1px solid rgba(255, 255, 255, 0.15)',
-            backdropFilter: 'blur(10px)',
-            color: 'var(--text-color)', 
-            width: 48, 
-            height: 48, 
-            borderRadius: 'var(--rounded-full)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-          }}
         >
-          <Share2 size={20} />
+          <Share2 size={20} aria-hidden="true" strokeWidth={1.8} />
         </button>
 
-        {/* Contextual Actions (Triple Dot) */}
-        <button 
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="More actions"
           onClick={(e) => {
             e.stopPropagation();
             onOpenMenu(activeQuote);
           }}
-          className="scale-press action-btn"
-          style={{ 
-            background: 'rgba(255, 255, 255, 0.1)', 
-            border: '1px solid rgba(255, 255, 255, 0.15)',
-            backdropFilter: 'blur(10px)',
-            color: 'var(--text-color)', 
-            width: 48, 
-            height: 48, 
-            borderRadius: 'var(--rounded-full)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            cursor: 'pointer',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.15)'
-          }}
         >
-          <MoreHorizontal size={20} />
+          <MoreHorizontal size={20} aria-hidden="true" strokeWidth={1.8} />
         </button>
       </div>
 
-      {/* Floating Add Button (FAB) at Bottom Center/Left */}
-      <div 
-        style={{ 
-          position: 'absolute', 
-          left: 'var(--spacing-edge-margin)', 
-          bottom: 'var(--spacing-safe-area-bottom)', 
-          zIndex: 40 
-        }}
-      >
-        <button 
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenAdd();
-          }}
-          className="scale-press glow-on-hover"
-          style={{ 
-            backgroundColor: 'var(--text-color, #ffffff)', 
-            color: 'var(--accent-color, #000000)',
-            width: 56, 
-            height: 56, 
-            borderRadius: 'var(--rounded-full)', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center', 
-            cursor: 'pointer',
-            border: 'none',
-            boxShadow: '0 8px 24px rgba(0,0,0,0.3)'
-          }}
-        >
-          <Plus size={26} strokeWidth={2.5} style={{ color: 'var(--color-on-primary)' }} />
-        </button>
-      </div>
+      <button type="button" className="fab" aria-label="Add a quote" onClick={onOpenAdd}>
+        <Plus size={26} strokeWidth={2.4} aria-hidden="true" />
+      </button>
+
+      {/* Announce the current card to screen readers; the story itself is a
+          silent visual rotation. */}
+      <p className="sr-only" aria-live="polite" aria-atomic="true">
+        {`Quote ${activeQuoteIndex + 1} of ${total}. ${activeQuote.text} — ${
+          activeQuote.author || 'Anonymous'
+        }`}
+      </p>
     </div>
   );
 }

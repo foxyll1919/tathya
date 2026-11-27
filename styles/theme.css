@@ -1,31 +1,74 @@
-/* Dawn (5 AM – 9 AM) */
+/*
+ * Time-of-day surfaces.
+ *
+ * `data-theme` is set on <html> by useTimeTheme and mirrored on
+ * .app-container by App.jsx. These blocks provide:
+ *   --bg-gradient      the surface behind the feed (.theme-charcoal-solid uses it)
+ *   --surface-solid    an opaque stand-in for that gradient, for sheets and cards
+ *   --card-bg          legacy card surface
+ *   --text-primary     the reading colour for this time of day
+ *   --accent-color     chrome accent
+ *
+ * The derived tokens (--text-color, --subtext-color, --outline-color,
+ * --chip-bg, --accent-gradient) are computed once below from
+ * --text-primary / --accent-color, so a theme only has to set the two
+ * primitives. This also removes the self-referential `--x: var(--x, ...)`
+ * declarations that made .theme-charcoal-solid's tokens invalid at
+ * computed-value time.
+ */
+
+[data-theme] {
+  --text-color: var(--text-primary);
+  --subtext-color: color-mix(in srgb, var(--text-primary) 72%, transparent);
+  --outline-color: color-mix(in srgb, var(--text-primary) 22%, transparent);
+  --chip-bg: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  --accent-gradient: linear-gradient(
+    135deg,
+    var(--accent-color),
+    color-mix(in srgb, var(--accent-color) 55%, var(--text-primary))
+  );
+}
+
+/* Dawn (5 AM - 9 AM) */
 [data-theme='dawn'] {
-    --bg-gradient: linear-gradient(135deg, #fff7ed 0%, #fef3c7 50%, #fde68a 100%);
-    --card-bg: #fffbf5;
-    --text-primary: #78350f;
-    --accent-color: #d97706;
+  color-scheme: light;
+  --bg-gradient: linear-gradient(135deg, #fff7ed 0%, #fef3c7 50%, #fde68a 100%);
+  --card-bg: #fffbf5;
+  --text-primary: #4a2b0a;
+  --accent-color: #b45309;
+  --on-accent: #fff8ef;
+  --surface-solid: #fffbf5;
 }
 
-/* Day (9 AM – 5 PM) */
+/* Day (9 AM - 5 PM) */
 [data-theme='day'] {
-    --bg-gradient: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #bae6fd 100%);
-    --card-bg: #ffffff;
-    --text-primary: #0c4a6e;
-    --accent-color: #0284c7;
+  color-scheme: light;
+  --bg-gradient: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 50%, #bae6fd 100%);
+  --card-bg: #ffffff;
+  --text-primary: #0b3a56;
+  --accent-color: #0369a1;
+  --on-accent: #f2fbff;
+  --surface-solid: #ffffff;
 }
 
-/* Dusk (5 PM – 8 PM) */
+/* Dusk (5 PM - 8 PM) */
 [data-theme='dusk'] {
-    --bg-gradient: linear-gradient(135deg, #2e1065 0%, #581c87 50%, #831843 100%);
-    --card-bg: #3b0764;
-    --text-primary: #f5d0fe;
-    --accent-color: #c084fc;
+  color-scheme: dark;
+  --bg-gradient: linear-gradient(135deg, #2e1065 0%, #581c87 50%, #831843 100%);
+  --card-bg: #3b0764;
+  --text-primary: #f5d0fe;
+  --accent-color: #c084fc;
+  --on-accent: #2a0a3d;
+  --surface-solid: #2a1240;
 }
 
-/* Night (8 PM – 5 AM) */
+/* Night (8 PM - 5 AM) */
 [data-theme='night'] {
-    --bg-gradient: linear-gradient(135deg, #020617 0%, #0f172a 50%, #1e1b4b 100%);
-    --card-bg: #090d16;
-    --text-primary: #f8fafc;
-    --accent-color: #6366f1;
+  color-scheme: dark;
+  --bg-gradient: linear-gradient(135deg, #020617 0%, #0f172a 50%, #1e1b4b 100%);
+  --card-bg: #090d16;
+  --text-primary: #f1f5f9;
+  --accent-color: #818cf8;
+  --on-accent: #0b1026;
+  --surface-solid: #0b1020;
 }

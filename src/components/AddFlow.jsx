@@ -2,15 +2,22 @@ import React, { useState, useEffect, useRef } from 'react';
 import { X, Check, Plus } from 'lucide-react';
 
 const PRESET_THEMES = [
-  { name: 'Midnight Cobalt', class: 'theme-midnight-cobalt', style: { background: 'linear-gradient(135deg, #10162f 0%, #0b0d1a 100%)' } },
-  { name: 'Ethereal Dawn', class: 'theme-ethereal-dawn', style: { background: 'linear-gradient(135deg, #2b1e42 0%, #0d0c15 100%)' } },
-  { name: 'Forest Green', class: 'theme-forest-green', style: { background: 'linear-gradient(135deg, #0b2518 0%, #030805 100%)' } },
-  { name: 'Sunset Orange', class: 'theme-sunset-orange', style: { background: 'linear-gradient(135deg, #380e14 0%, #0c0204 100%)' } },
-  { name: 'Sand Solid', class: 'theme-sand-solid', style: { background: '#f5f2eb' } },
-  { name: 'Charcoal Solid', class: 'theme-charcoal-solid', style: { background: '#121412' } },
+  { name: 'Midnight Cobalt', style: { background: 'linear-gradient(135deg, #10162f 0%, #0b0d1a 100%)' }, ink: '#ffffff' },
+  { name: 'Ethereal Dawn', style: { background: 'linear-gradient(135deg, #2b1e42 0%, #0d0c15 100%)' }, ink: '#ffffff' },
+  { name: 'Forest Green', style: { background: 'linear-gradient(135deg, #0b2518 0%, #030805 100%)' }, ink: '#ffffff' },
+  { name: 'Sunset Orange', style: { background: 'linear-gradient(135deg, #380e14 0%, #0c0204 100%)' }, ink: '#ffffff' },
+  { name: 'Sand Solid', style: { background: '#f5f2eb' }, ink: '#1e201e' },
+  { name: 'Charcoal Solid', style: { background: '#121412' }, ink: '#ffffff' }
 ];
 
 const PRESET_TAGS = ['philosophy', 'mindfulness', 'wisdom', 'life', 'science', 'art'];
+
+/** Syne is loaded at 700-800 only, so these stay on real faces. */
+const quoteType = (length) => {
+  if (length < 60) return { fontSize: 'var(--quote-xl)', fontWeight: 800, lineHeight: 1.14 };
+  if (length > 150) return { fontSize: 'var(--quote-md)', fontWeight: 700, lineHeight: 1.42 };
+  return { fontSize: 'var(--quote-lg)', fontWeight: 700, lineHeight: 1.24 };
+};
 
 export default function AddFlow({ onSave, onCancel }) {
   const [text, setText] = useState('');
@@ -21,335 +28,233 @@ export default function AddFlow({ onSave, onCancel }) {
   const [isAddingTag, setIsAddingTag] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
   const textareaRef = useRef(null);
+  const tagInputRef = useRef(null);
 
-  // Focus textarea on load
   useEffect(() => {
-    if (textareaRef.current) {
-      textareaRef.current.focus();
-    }
+    textareaRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (isAddingTag) tagInputRef.current?.focus();
+  }, [isAddingTag]);
+
+  const canSave = text.trim().length > 0;
+
   const handleSave = () => {
-    if (!text.trim()) return;
+    if (!canSave) return;
     onSave({
       text: text.trim(),
       author: author.trim() || 'Anonymous',
       source: source.trim() || '',
       theme: selectedTheme.name,
-      tags: tags
+      tags
     });
   };
 
   const handleToggleTag = (tag) => {
-    if (tags.includes(tag)) {
-      setTags(tags.filter(t => t !== tag));
-    } else {
-      setTags([...tags, tag]);
-    }
+    setTags((prev) => (prev.includes(tag) ? prev.filter((t) => t !== tag) : [...prev, tag]));
   };
 
-  const handleAddCustomTag = (e) => {
-    e.preventDefault();
+  const handleAddCustomTag = (event) => {
+    event.preventDefault();
     const cleanTag = newTagInput.trim().toLowerCase();
     if (cleanTag && !tags.includes(cleanTag)) {
-      setTags([...tags, cleanTag]);
-      setNewTagInput('');
-      setIsAddingTag(false);
+      setTags((prev) => [...prev, cleanTag]);
     }
+    setNewTagInput('');
+    setIsAddingTag(false);
   };
-
-  // Font sizing calculations
-  const getFontSize = () => {
-    const len = text.length;
-    if (len < 60) return { fontSize: '32px', fontWeight: '800', fontFamily: 'var(--font-quote)' };
-    if (len > 150) return { fontSize: '22px', fontWeight: '600', fontFamily: 'var(--font-quote)' };
-    return { fontSize: '28px', fontWeight: '700', fontFamily: 'var(--font-quote)' };
-  };
-
 
   return (
-    <div 
-      className="flex-1 flex flex-col justify-between theme-charcoal-solid animate-slide-up"
-      style={{ 
-        height: '100%',
-        backgroundColor: '#121412',
-        color: '#e2e3df',
-        position: 'relative',
-        display: 'flex',
-        flexDirection: 'column'
-      }}
-    >
-      {/* Top Header */}
-      <div 
-        style={{ 
-          marginTop: 'var(--spacing-safe-area-top)',
-          paddingLeft: 'var(--spacing-edge-margin)',
-          paddingRight: 'var(--spacing-edge-margin)',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          height: 48,
-          borderBottom: '1px solid rgba(255, 255, 255, 0.05)'
-        }}
-      >
-        <button 
-          onClick={onCancel}
-          className="scale-press"
-          style={{ background: 'none', border: 'none', color: '#e2e3df', cursor: 'pointer', padding: 4 }}
-        >
-          <X size={24} />
+    <div className="screen">
+      <header className="screen__header">
+        <button type="button" className="icon-btn icon-btn--plain" onClick={onCancel} aria-label="Cancel">
+          <X size={22} aria-hidden="true" />
         </button>
-        
-        <span className="label-caps" style={{ letterSpacing: '0.15em', fontWeight: 600 }}>ADD QUOTE</span>
-        
-        <button 
-          onClick={handleSave}
-          disabled={!text.trim()}
-          className="scale-press"
-          style={{ 
-            background: 'none', 
-            border: 'none', 
-            color: text.trim() ? '#ffffff' : 'rgba(255,255,255,0.2)', 
-            cursor: text.trim() ? 'pointer' : 'default', 
-            padding: 4 
-          }}
-        >
-          <Check size={24} />
-        </button>
-      </div>
+        <span className="label-caps">New quote</span>
+        {/* Balances the close button so the title sits optically centred. */}
+        <span aria-hidden="true" style={{ width: 44 }} />
+      </header>
 
-      {/* Main Quote Input Section */}
-      <div 
-        style={{ 
-          flex: 1, 
-          display: 'flex', 
-          flexDirection: 'column', 
-          padding: 'var(--spacing-edge-margin)', 
-          overflowY: 'auto',
-          gap: 20
-        }}
-      >
-        {/* Dynamic Tag Management */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-          {tags.map((tag, i) => (
-            <span 
-              key={i} 
-              onClick={() => handleToggleTag(tag)}
-              className="label-caps scale-press"
-              style={{ 
-                padding: '4px 10px', 
-                borderRadius: 'var(--rounded-full)', 
-                border: '1px solid #ffffff',
-                backgroundColor: 'rgba(255,255,255,0.1)',
-                color: '#ffffff',
-                fontSize: 10,
-                cursor: 'pointer'
-              }}
-            >
-              #{tag.toUpperCase()}
-            </span>
-          ))}
-
-          {!isAddingTag ? (
-            <button
-              onClick={() => setIsAddingTag(true)}
-              className="scale-press label-caps"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 4,
-                padding: '4px 10px',
-                borderRadius: 'var(--rounded-full)',
-                border: '1px dashed rgba(255,255,255,0.3)',
-                background: 'none',
-                color: 'rgba(255,255,255,0.7)',
-                fontSize: 10,
-                cursor: 'pointer'
-              }}
-            >
-              <Plus size={10} /> TAG
-            </button>
-          ) : (
-            <form onSubmit={handleAddCustomTag} style={{ display: 'flex', alignItems: 'center' }}>
-              <input
-                type="text"
-                value={newTagInput}
-                onChange={(e) => setNewTagInput(e.target.value)}
-                placeholder="tag name..."
-                onBlur={() => {
-                  if(!newTagInput.trim()) setIsAddingTag(false);
-                }}
-                autoFocus
-                style={{
-                  background: 'rgba(255,255,255,0.05)',
-                  border: '1px solid rgba(255,255,255,0.2)',
-                  borderRadius: 'var(--rounded-full)',
-                  padding: '2px 8px',
-                  color: 'white',
-                  fontFamily: 'var(--font-label)',
-                  fontSize: 10,
-                  outline: 'none',
-                  width: 80
-                }}
-              />
-            </form>
-          )}
+      <div className="screen__body">
+        <div>
+          <label className="field__label" htmlFor="quote-text">
+            The quote
+          </label>
+          <textarea
+            id="quote-text"
+            ref={textareaRef}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            placeholder="Type your universal truth…"
+            style={{
+              ...quoteType(text.length),
+              width: '100%',
+              marginTop: 'var(--space-3)',
+              minHeight: 180,
+              background: 'transparent',
+              border: 'none',
+              outline: 'none',
+              color: 'var(--text-color)',
+              fontFamily: 'var(--font-quote)',
+              resize: 'none',
+              opacity: text ? 1 : 0.42,
+              textWrap: 'pretty'
+            }}
+          />
         </div>
 
-        {/* Text Area Input for Quote */}
-        <textarea
-          ref={textareaRef}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Type your universal truth..."
-          style={{
-            ...getFontSize(),
-            width: '100%',
-            backgroundColor: 'transparent',
-            border: 'none',
-            outline: 'none',
-            color: '#ffffff',
-            resize: 'none',
-            minHeight: 180,
-            lineHeight: 1.25,
-            opacity: text ? 1 : 0.4,
-            paddingTop: 10
-          }}
-        />
-
-        {/* Inputs for Author & Source */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 20 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid rgba(255, 255, 255, 0.1)', paddingBottom: 8 }}>
-            <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', fontFamily: 'var(--font-attribution)' }}>Author</span>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+          <div className="field">
+            <label className="field__label" htmlFor="quote-author">
+              Author
+            </label>
             <input
+              id="quote-author"
               type="text"
+              className="field__input"
               value={author}
               onChange={(e) => setAuthor(e.target.value)}
               placeholder="Anonymous"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'white',
-                fontFamily: 'var(--font-attribution)',
-                fontSize: 14,
-                width: '100%',
-                outline: 'none'
-              }}
+              autoComplete="off"
             />
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, borderBottom: '1px solid rgba(255, 255, 255, 0.1)', paddingBottom: 8 }}>
-            <span style={{ fontSize: 13, color: 'rgba(255,255,255,0.5)', fontFamily: 'var(--font-attribution)' }}>Source</span>
+          <div className="field">
+            <label className="field__label" htmlFor="quote-source">
+              Source <span style={{ textTransform: 'none', letterSpacing: 0 }}>— optional</span>
+            </label>
             <input
+              id="quote-source"
               type="text"
+              className="field__input"
               value={source}
               onChange={(e) => setSource(e.target.value)}
-              placeholder="Book, speech, podcast (optional)"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: 'white',
-                fontFamily: 'var(--font-attribution)',
-                fontSize: 14,
-                width: '100%',
-                outline: 'none'
-              }}
+              placeholder="Book, speech, podcast…"
+              autoComplete="off"
             />
           </div>
         </div>
 
-        {/* Suggested presets tags */}
-        <div style={{ marginTop: 20 }}>
-          <p className="label-caps" style={{ color: 'rgba(255,255,255,0.4)', marginBottom: 10, fontSize: 10 }}>SUGGESTED TAGS</p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-            {PRESET_TAGS.map((tag) => {
-              const active = tags.includes(tag);
-              return (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => handleToggleTag(tag)}
-                  className="scale-press label-caps"
-                  style={{
-                    padding: '6px 12px',
-                    borderRadius: 'var(--rounded-full)',
-                    background: active ? 'white' : 'rgba(255,255,255,0.05)',
-                    border: active ? '1px solid white' : '1px solid rgba(255,255,255,0.1)',
-                    color: active ? 'black' : 'rgba(255,255,255,0.7)',
-                    cursor: 'pointer',
-                    fontSize: 10
+        <div>
+          <p className="field__label" style={{ marginBottom: 'var(--space-2)' }}>
+            Tags
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)', alignItems: 'center' }}>
+            {tags.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="chip"
+                aria-pressed="true"
+                aria-label={`Remove tag ${tag}`}
+                onClick={() => handleToggleTag(tag)}
+              >
+                {tag}
+                <X size={11} aria-hidden="true" />
+              </button>
+            ))}
+
+            {isAddingTag ? (
+              <form onSubmit={handleAddCustomTag}>
+                <input
+                  ref={tagInputRef}
+                  type="text"
+                  value={newTagInput}
+                  onChange={(e) => setNewTagInput(e.target.value)}
+                  onBlur={() => {
+                    if (!newTagInput.trim()) setIsAddingTag(false);
                   }}
-                >
-                  {tag}
-                </button>
-              );
-            })}
+                  placeholder="tag name…"
+                  aria-label="New tag name"
+                  className="field__input"
+                  style={{ width: 132, minHeight: 36, padding: '4px 0' }}
+                />
+              </form>
+            ) : (
+              <button type="button" className="chip" onClick={() => setIsAddingTag(true)}>
+                <Plus size={11} aria-hidden="true" />
+                Add tag
+              </button>
+            )}
+          </div>
+
+          <p className="field__label" style={{ marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+            Suggestions
+          </p>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--space-2)' }}>
+            {PRESET_TAGS.map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="chip"
+                aria-pressed={tags.includes(tag)}
+                onClick={() => handleToggleTag(tag)}
+              >
+                {tag}
+              </button>
+            ))}
           </div>
         </div>
       </div>
 
-      {/* Theme Selector (Sticky at Bottom) */}
-      <div 
-        style={{ 
-          padding: '20px var(--spacing-edge-margin)',
-          borderTop: '1px solid rgba(255, 255, 255, 0.05)',
-          background: '#0d0f0d'
-        }}
-      >
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-          <span className="label-caps" style={{ color: 'rgba(255,255,255,0.5)', fontSize: 11 }}>SELECT THEME</span>
-          <span className="label-caps" style={{ color: '#white', fontSize: 10, opacity: 0.8 }}>{selectedTheme.name}</span>
+      <footer className="screen__footer">
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 'var(--space-3)' }}>
+          <span className="field__label">Card colour</span>
+          <span className="label-caps" style={{ color: 'var(--text-color)' }}>
+            {selectedTheme.name}
+          </span>
         </div>
-        
-        <div 
-          style={{ 
-            display: 'flex', 
-            gap: 12, 
-            overflowX: 'auto', 
-            paddingBottom: 4,
-            scrollSnapType: 'x mandatory'
-          }}
+
+        <div
+          role="group"
+          aria-label="Card colour"
+          style={{ display: 'flex', gap: 'var(--space-3)', overflowX: 'auto', paddingBottom: 2 }}
         >
           {PRESET_THEMES.map((theme) => {
             const isSelected = selectedTheme.name === theme.name;
-            const innerPreviewText = theme.class.includes('sand') ? '#1e201e' : '#ffffff';
             return (
               <button
                 key={theme.name}
                 type="button"
                 onClick={() => setSelectedTheme(theme)}
-                className="scale-press"
+                aria-pressed={isSelected}
+                aria-label={theme.name}
                 style={{
                   ...theme.style,
-                  width: 48,
-                  height: 48,
-                  borderRadius: 'var(--rounded-full)',
-                  border: isSelected ? '2px solid white' : '2px solid transparent',
-                  cursor: 'pointer',
+                  width: 44,
+                  height: 44,
                   flexShrink: 0,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  boxShadow: isSelected ? '0 0 12px rgba(255,255,255,0.2)' : 'none',
-                  outline: 'none'
+                  display: 'grid',
+                  placeItems: 'center',
+                  borderRadius: 'var(--rounded-full)',
+                  border: isSelected ? '2px solid currentColor' : '2px solid var(--chrome-border)',
+                  cursor: 'pointer',
+                  color: theme.ink,
+                  transition: 'transform 140ms cubic-bezier(0.16, 1, 0.3, 1)'
                 }}
               >
-                <span 
-                  style={{ 
-                    fontFamily: 'var(--font-quote)', 
-                    fontSize: 11, 
-                    fontWeight: 'bold', 
-                    color: innerPreviewText,
-                    opacity: 0.8
-                  }}
-                >
-                  Aa
-                </span>
+                {isSelected ? (
+                  <Check size={16} strokeWidth={3} aria-hidden="true" />
+                ) : (
+                  <span style={{ fontSize: 11, fontWeight: 700, opacity: 0.65, fontFamily: 'var(--font-quote)' }}>
+                    Aa
+                  </span>
+                )}
               </button>
             );
           })}
         </div>
-      </div>
+
+        <button
+          type="button"
+          className="btn btn--primary btn--block"
+          onClick={handleSave}
+          disabled={!canSave}
+        >
+          {canSave ? 'Save quote' : 'Write something first'}
+        </button>
+      </footer>
     </div>
   );
 }

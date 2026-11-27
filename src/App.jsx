@@ -3,8 +3,9 @@ import FeedView from './components/FeedView';
 import AddFlow from './components/AddFlow';
 import SuccessView from './components/SuccessView';
 import ShareSheet from './components/ShareSheet';
+import Sheet from './components/Sheet';
 import { useTimeTheme } from './hooks/useTimeTheme';
-import { Heart, Trash2, Share2, ArrowDown } from 'lucide-react';
+import { Heart, Trash2, Share2, X } from 'lucide-react';
 
 const DEFAULT_QUOTES = [
   {
@@ -58,15 +59,21 @@ export default function App() {
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [savedQuotePreview, setSavedQuotePreview] = useState(null);
 
-  // Modals & Bottom sheets
-  const [selectedQuote, setSelectedQuote] = useState(null); // Quote selected for options
+  // Overlays
+  const [selectedQuoteId, setSelectedQuoteId] = useState(null);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
-  // Sync quotes to local storage
   useEffect(() => {
     localStorage.setItem('tathya_wisdom_quotes', JSON.stringify(quotes));
   }, [quotes]);
+
+  // Read the live record rather than a snapshot, so a favourite toggled from
+  // the feed cannot leave a stale menu behind it.
+  const selectedQuote = selectedQuoteId
+    ? quotes.find((q) => q.id === selectedQuoteId) || null
+    : null;
 
   const handleToggleFavorite = (id) => {
     setQuotes((prev) =>
@@ -89,7 +96,8 @@ export default function App() {
   const handleDeleteQuote = (id) => {
     setQuotes((prev) => prev.filter((q) => q.id !== id));
     setIsMenuOpen(false);
-    setSelectedQuote(null);
+    setSelectedQuoteId(null);
+    setConfirmingDelete(false);
 
     if (activeQuoteIndex > 0 && activeQuoteIndex >= quotes.length - 1) {
       setActiveQuoteIndex(quotes.length - 2);
@@ -98,7 +106,7 @@ export default function App() {
 
   const handleViewInLibrary = () => {
     if (savedQuotePreview) {
-      const index = quotes.findIndex(q => q.id === savedQuotePreview.id);
+      const index = quotes.findIndex((q) => q.id === savedQuotePreview.id);
       if (index !== -1) {
         setFavoritesOnly(false);
         setActiveQuoteIndex(index);
@@ -112,15 +120,31 @@ export default function App() {
     setActiveTab('add');
   };
 
-  const filteredQuotes = favoritesOnly ? quotes.filter(q => q.favorite) : quotes;
-  const activeQuote = filteredQuotes[activeQuoteIndex];
-  const themeClass = activeQuote && activeTab === 'feed'
-    ? `theme-${activeQuote.theme.toLowerCase().replace(/\s+/g, '-')}`
-    : 'theme-charcoal-solid';
+  const closeMenu = () => {
+    setIsMenuOpen(false);
+    setSelectedQuoteId(null);
+    setConfirmingDelete(false);
+  };
+
+  const openMenu = (quote) => {
+    setSelectedQuoteId(quote.id);
+    setConfirmingDelete(false);
+    setIsMenuOpen(true);
+  };
+
+  const openShare = (quote) => {
+    setSelectedQuoteId(quote.id);
+    setIsShareOpen(true);
+  };
+
+  const activeQuote = (favoritesOnly ? quotes.filter((q) => q.favorite) : quotes)[activeQuoteIndex];
+  const themeClass =
+    activeQuote && activeTab === 'feed'
+      ? `theme-${activeQuote.theme.toLowerCase().replace(/\s+/g, '-')}`
+      : 'theme-charcoal-solid';
 
   return (
     <div className={`app-container ${themeClass}`} data-theme={theme}>
-      {/* Feed View */}
       {activeTab === 'feed' && (
         <FeedView
           quotes={quotes}
@@ -128,28 +152,17 @@ export default function App() {
           setActiveQuoteIndex={setActiveQuoteIndex}
           favoritesOnly={favoritesOnly}
           setFavoritesOnly={setFavoritesOnly}
-          onOpenMenu={(quote) => {
-            setSelectedQuote(quote);
-            setIsMenuOpen(true);
-          }}
+          onOpenMenu={openMenu}
           onToggleFavorite={handleToggleFavorite}
-          onOpenShare={(quote) => {
-            setSelectedQuote(quote);
-            setIsShareOpen(true);
-          }}
+          onOpenShare={openShare}
           onOpenAdd={() => setActiveTab('add')}
         />
       )}
 
-      {/* Add Flow View */}
       {activeTab === 'add' && (
-        <AddFlow
-          onSave={handleAddQuote}
-          onCancel={() => setActiveTab('feed')}
-        />
+        <AddFlow onSave={handleAddQuote} onCancel={() => setActiveTab('feed')} />
       )}
 
-      {/* Success View */}
       {activeTab === 'success' && (
         <SuccessView
           quote={savedQuotePreview}
@@ -158,175 +171,97 @@ export default function App() {
         />
       )}
 
-      {/* Share Sheet Overlay Modal */}
-      {isShareOpen && selectedQuote && (
-        <ShareSheet
-          quote={selectedQuote}
-          onClose={() => {
-            setIsShareOpen(false);
-            setSelectedQuote(null);
-          }}
-        />
+      {/* Mounted while a quote is selected so the sheet can play its exit
+          animation; `open` drives visibility. */}
+      {selectedQuote && (
+        <ShareSheet quote={selectedQuote} open={isShareOpen} onClose={() => setIsShareOpen(false)} />
       )}
 
-      {/* Contextual Options Drawer */}
-      {isMenuOpen && selectedQuote && (
-        <div
-          style={{
-            position: 'absolute',
-            top: 0,
-            left: 0,
-            right: 0,
-            bottom: 0,
-            backgroundColor: 'rgba(0,0,0,0.65)',
-            zIndex: 90,
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'flex-end',
-            animation: 'fadeIn 0.2s ease-out'
-          }}
-          onClick={() => {
-            setIsMenuOpen(false);
-            setSelectedQuote(null);
-          }}
-        >
-          <div
-            className="glass-panel animate-slide-up"
-            style={{
-              backgroundColor: '#161816',
-              borderTopLeftRadius: 'var(--rounded-lg)',
-              borderTopRightRadius: 'var(--rounded-lg)',
-              padding: '24px var(--spacing-edge-margin) 32px',
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 16,
-              borderBottom: 'none'
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ width: 40, height: 4, borderRadius: 2, backgroundColor: 'rgba(255,255,255,0.15)', alignSelf: 'center', marginBottom: 12 }} />
+      <Sheet open={isMenuOpen && !!selectedQuote} onClose={closeMenu} label="Quote options">
+        {selectedQuote && !confirmingDelete && (
+          <>
+            <div className="sheet__title">
+              <span className="label-caps">Quote options</span>
+              <button
+                type="button"
+                className="icon-btn icon-btn--plain"
+                onClick={closeMenu}
+                aria-label="Close"
+                style={{ width: 36, height: 36 }}
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
 
-            <div style={{ paddingBottom: 12, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-              <p className="attribution" style={{ fontSize: 11, color: 'rgba(255,255,255,0.4)', marginBottom: 4 }}>SELECTED WISDOM</p>
-              <p style={{ fontSize: 13, color: '#ffffff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', fontFamily: 'var(--font-quote)' }}>
-                "{selectedQuote.text}"
-              </p>
+            <div className="sheet__preview">
+              <span className="label-caps">Selected quote</span>
+              <p className="sheet__quote">&ldquo;{selectedQuote.text}&rdquo;</p>
             </div>
 
             <button
-              onClick={() => {
-                handleToggleFavorite(selectedQuote.id);
-                setSelectedQuote(prev => ({ ...prev, favorite: !prev.favorite }));
-                setIsMenuOpen(false);
-              }}
-              className="scale-press"
-              style={{
-                width: '100%',
-                padding: '16px 20px',
-                borderRadius: 'var(--rounded-default)',
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                color: '#ffffff',
-                fontFamily: 'var(--font-attribution)',
-                fontSize: 14,
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
+              type="button"
+              className="sheet__row"
+              aria-pressed={!!selectedQuote.favorite}
+              onClick={() => handleToggleFavorite(selectedQuote.id)}
             >
-              <Heart size={18} fill={selectedQuote.favorite ? "white" : "none"} style={{ color: selectedQuote.favorite ? 'var(--color-error)' : 'inherit' }} />
-              {selectedQuote.favorite ? 'Remove from Favorites' : 'Add to Favorites'}
+              <Heart
+                size={18}
+                aria-hidden="true"
+                fill={selectedQuote.favorite ? 'currentColor' : 'none'}
+              />
+              {selectedQuote.favorite ? 'Remove from favorites' : 'Add to favorites'}
             </button>
 
             <button
+              type="button"
+              className="sheet__row"
               onClick={() => {
                 setIsMenuOpen(false);
                 setIsShareOpen(true);
               }}
-              className="scale-press"
-              style={{
-                width: '100%',
-                padding: '16px 20px',
-                borderRadius: 'var(--rounded-default)',
-                background: 'rgba(255, 255, 255, 0.04)',
-                border: '1px solid rgba(255, 255, 255, 0.08)',
-                color: '#ffffff',
-                fontFamily: 'var(--font-attribution)',
-                fontSize: 14,
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
             >
-              <Share2 size={18} />
-              Share and Customize Layout
+              <Share2 size={18} aria-hidden="true" />
+              Share and customise
             </button>
 
             <button
-              onClick={() => {
-                if (window.confirm("Are you sure you want to delete this quote from your library?")) {
-                  handleDeleteQuote(selectedQuote.id);
-                }
-              }}
-              className="scale-press"
-              style={{
-                width: '100%',
-                padding: '16px 20px',
-                borderRadius: 'var(--rounded-default)',
-                background: 'rgba(239, 68, 68, 0.08)',
-                border: '1px solid rgba(239, 68, 68, 0.2)',
-                color: '#ef4444',
-                fontFamily: 'var(--font-attribution)',
-                fontSize: 14,
-                fontWeight: '600',
-                display: 'flex',
-                alignItems: 'center',
-                gap: 12,
-                cursor: 'pointer',
-                textAlign: 'left'
-              }}
+              type="button"
+              className="sheet__row sheet__row--danger"
+              onClick={() => setConfirmingDelete(true)}
             >
-              <Trash2 size={18} />
-              Delete Permanently
+              <Trash2 size={18} aria-hidden="true" />
+              Delete quote
             </button>
+          </>
+        )}
 
-            <button
-              onClick={() => {
-                setIsMenuOpen(false);
-                setSelectedQuote(null);
-              }}
-              className="scale-press"
-              style={{
-                width: '100%',
-                padding: '14px',
-                borderRadius: 'var(--rounded-default)',
-                background: 'none',
-                border: 'none',
-                color: 'rgba(255,255,255,0.4)',
-                fontFamily: 'var(--font-label)',
-                fontSize: 11,
-                fontWeight: '700',
-                letterSpacing: '0.1em',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                cursor: 'pointer',
-                marginTop: 8
-              }}
-            >
-              <ArrowDown size={14} />
-              DISMISS
-            </button>
-          </div>
-        </div>
-      )}
+        {selectedQuote && confirmingDelete && (
+          <>
+            <div className="sheet__title">
+              <span className="label-caps">Delete quote</span>
+            </div>
+            <p className="sheet__note">
+              This removes the quote from your library for good. There is no undo.
+            </p>
+            <div style={{ display: 'flex', gap: 'var(--space-2)' }}>
+              <button
+                type="button"
+                className="btn btn--block"
+                onClick={() => setConfirmingDelete(false)}
+              >
+                Keep it
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger btn--block"
+                onClick={() => handleDeleteQuote(selectedQuote.id)}
+              >
+                Delete
+              </button>
+            </div>
+          </>
+        )}
+      </Sheet>
     </div>
   );
 }

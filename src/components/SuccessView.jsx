@@ -6,150 +6,92 @@ export default function SuccessView({ quote, onViewLibrary, onAddAnother }) {
 
   const themeClass = `theme-${quote.theme.toLowerCase().replace(/\s+/g, '-')}`;
 
-  const getQuoteFontSizeClass = (text) => {
+  const typeFor = (text) => {
     const len = text ? text.length : 0;
-    if (len < 60) return 'quote-display';
-    if (len > 150) return 'quote-md';
-    return 'quote-lg';
+    if (len < 60) return { fontSize: 'clamp(18px, 5.4vw, 25px)', lineHeight: 1.16 };
+    if (len > 150) return { fontSize: 'clamp(13px, 3.6vw, 16px)', lineHeight: 1.4 };
+    return { fontSize: 'clamp(15px, 4.4vw, 20px)', lineHeight: 1.28 };
   };
 
   return (
-    <div 
-      className="flex-1 flex flex-col justify-between p-6 theme-charcoal-solid animate-scale-in"
-      style={{ 
-        height: '100%', 
-        backgroundColor: '#121412', 
-        display: 'flex', 
-        flexDirection: 'column', 
-        alignItems: 'center',
-        justifyContent: 'space-between'
-      }}
-    >
-      {/* Header and Checkmark */}
-      <div style={{ marginTop: 'var(--spacing-safe-area-top)', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
-        <div 
-          style={{ 
-            width: 72, 
-            height: 72, 
-            borderRadius: 'var(--rounded-full)', 
-            backgroundColor: '#ffffff', 
-            display: 'flex', 
-            alignItems: 'center', 
-            justifyContent: 'center',
-            boxShadow: '0 8px 30px rgba(255, 255, 255, 0.2)',
-            animation: 'scaleIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards'
-          }}
-        >
-          <Check size={36} strokeWidth={2.5} style={{ color: '#121412' }} />
-        </div>
-        <h3 className="label-caps" style={{ color: '#ffffff', fontSize: 13, letterSpacing: '0.2em', fontWeight: '700' }}>
-          SAVED TO LIBRARY
-        </h3>
-      </div>
-
-      {/* Mini Card Preview */}
-      <div 
-        className={`glass-panel ${themeClass}`}
-        style={{ 
-          width: '100%',
-          maxWidth: 320,
-          aspectRatio: '3/4',
-          borderRadius: 'var(--rounded-lg)',
-          padding: 24,
-          display: 'flex',
-          flexDirection: 'column',
-          justifyContent: 'center',
-          boxShadow: '0 20px 40px rgba(0, 0, 0, 0.4)',
-          position: 'relative',
-          overflow: 'hidden',
-          border: '1px solid rgba(255, 255, 255, 0.1)'
-        }}
+    <div className="screen">
+      <div
+        className="screen__body"
+        style={{ alignItems: 'center', justifyContent: 'center', gap: 'var(--space-6)' }}
       >
-        <span 
-          style={{ 
-            fontFamily: 'var(--font-quote)', 
-            fontSize: 70, 
-            color: 'var(--text-color)', 
-            opacity: 0.08, 
-            lineHeight: 0, 
-            position: 'absolute',
-            top: 40,
-            left: 20
-          }}
-        >
-          “
-        </span>
-
-        <p 
-          className={getQuoteFontSizeClass(quote.text)} 
-          style={{ 
-            color: 'var(--text-color)', 
-            fontSize: quote.text.length < 60 ? '24px' : quote.text.length > 150 ? '16px' : '20px',
-            marginBottom: 16,
-            lineHeight: 1.25
-          }}
-        >
-          {quote.text}
-        </p>
-        
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-          <div>
-            <p className="attribution" style={{ color: 'var(--text-color)', fontSize: 11, opacity: 0.9, lineHeight: 1 }}>
-              {quote.author || 'Anonymous'}
-            </p>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 'var(--space-3)' }}>
+          <div
+            aria-hidden="true"
+            className="animate-success"
+            style={{
+              width: 64,
+              height: 64,
+              display: 'grid',
+              placeItems: 'center',
+              borderRadius: 'var(--rounded-full)',
+              background: 'var(--text-color)',
+              color: 'var(--surface-solid)',
+              boxShadow: 'var(--shadow-2)'
+            }}
+          >
+            <Check size={30} strokeWidth={2.6} />
           </div>
-          {quote.source && (
-            <p className="label-caps" style={{ color: 'var(--subtext-color)', fontSize: 9, opacity: 0.7 }}>
-              {quote.source}
-            </p>
-          )}
+          <h2 className="label-caps" role="status" style={{ fontSize: 'var(--text-xs)' }}>
+            Saved to your library
+          </h2>
         </div>
-      </div>
 
-      {/* Actions */}
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 'var(--spacing-safe-area-bottom)' }}>
-        <button 
-          onClick={onViewLibrary}
-          className="scale-press"
-          style={{ 
-            width: '100%', 
-            padding: '16px', 
-            borderRadius: 'var(--rounded-xl)', 
-            backgroundColor: '#ffffff', 
-            color: '#121412', 
-            border: 'none', 
-            fontFamily: 'var(--font-label)',
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: '0.1em',
-            textTransform: 'uppercase',
-            cursor: 'pointer'
+        <article
+          className={`preview-card ${themeClass}`}
+          aria-label={`Preview of ${quote.author || 'Anonymous'}`}
+          style={{
+            width: '100%',
+            maxWidth: 320,
+            aspectRatio: '3 / 4',
+            padding: 'var(--space-6)'
           }}
         >
-          View in Library
-        </button>
+          <span className="quote-mark" aria-hidden="true" style={{ fontSize: 64 }}>
+            &ldquo;
+          </span>
 
-        <button 
-          onClick={onAddAnother}
-          className="scale-press"
-          style={{ 
-            width: '100%', 
-            padding: '16px', 
-            borderRadius: 'var(--rounded-xl)', 
-            backgroundColor: 'rgba(255,255,255,0.06)', 
-            color: '#ffffff', 
-            border: '1px solid rgba(255,255,255,0.1)', 
-            fontFamily: 'var(--font-label)',
-            fontSize: 12,
-            fontWeight: '700',
-            letterSpacing: '0.1em',
-            textTransform: 'uppercase',
-            cursor: 'pointer'
-          }}
-        >
-          Add Another
-        </button>
+          <p
+            style={{
+              ...typeFor(quote.text),
+              fontFamily: 'var(--font-quote)',
+              fontWeight: 700,
+              letterSpacing: '-0.01em',
+              marginBottom: 'var(--space-4)',
+              display: '-webkit-box',
+              WebkitLineClamp: 9,
+              WebkitBoxOrient: 'vertical',
+              overflow: 'hidden'
+            }}
+          >
+            {quote.text}
+          </p>
+
+          <div className="quote-meta">
+            <cite className="attribution" style={{ fontSize: 10 }}>
+              {quote.author || 'Anonymous'}
+            </cite>
+            {quote.source && (
+              <span className="label-caps" style={{ fontSize: 9, opacity: 0.75 }}>
+                {quote.source}
+              </span>
+            )}
+          </div>
+        </article>
       </div>
+
+      <footer className="screen__footer">
+        <button type="button" className="btn btn--primary btn--block" onClick={onViewLibrary}>
+          View in library
+        </button>
+        <button type="button" className="btn btn--block" onClick={onAddAnother}>
+          Add another
+        </button>
+      </footer>
     </div>
   );
 }
