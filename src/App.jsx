@@ -1,11 +1,15 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import FeedView from './components/FeedView';
 import AddFlow from './components/AddFlow';
 import SuccessView from './components/SuccessView';
 import ShareSheet from './components/ShareSheet';
 import Sheet from './components/Sheet';
 import { useTimeTheme } from './hooks/useTimeTheme';
-import { Heart, Trash2, Share2, X } from 'lucide-react';
+import {
+  downloadQuotesMarkdown,
+  parseQuotesMarkdown,
+} from './utils/libraryMarkdown';
+import { Heart, Trash2, Share2, Download, Upload, X } from 'lucide-react';
 
 const DEFAULT_QUOTES = [
   {
@@ -64,6 +68,8 @@ export default function App() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [libraryNotice, setLibraryNotice] = useState(null);
+  const importInputRef = useRef(null);
 
   useEffect(() => {
     localStorage.setItem('tathya_wisdom_quotes', JSON.stringify(quotes));
@@ -124,12 +130,87 @@ export default function App() {
     setIsMenuOpen(false);
     setSelectedQuoteId(null);
     setConfirmingDelete(false);
+    setLibraryNotice(null);
   };
 
   const openMenu = (quote) => {
     setSelectedQuoteId(quote.id);
     setConfirmingDelete(false);
+    setLibraryNotice(null);
     setIsMenuOpen(true);
+  };
+
+  // Backups are plain markdown so the library survives a wiped localStorage and
+  // stays readable/editable without the app.
+  const handleExportLibrary = () => {
+    if (quotes.length === 0) {
+      setLibraryNotice({ tone: 'error', message: 'There are no quotes to export yet.' });
+      return;
+    }
+
+    downloadQuotesMarkdown(quotes);
+    setLibraryNotice({
+      tone: 'ok',
+      message: `Exported ${quotes.length} quote${quotes.length === 1 ? '' : 's'} as a .md backup.`
+    });
+  };
+
+  const handleImportLibrary = async (event) => {
+    const file = event.target.files?.[0];
+    // Reset so re-selecting the same file still fires a change event.
+    event.target.value = '';
+    if (!file) return;
+
+    let parsed;
+    try {
+      parsed = parseQuotesMarkdown(await file.text());
+    } catch {
+      setLibraryNotice({ tone: 'error', message: 'That file could not be read.' });
+      return;
+    }
+
+    if (parsed.quotes.length === 0) {
+      setLibraryNotice({
+        tone: 'error',
+        message: 'No Tathya quotes found in that file. A backup uses a “## Quote” heading and a “> quote” line.'
+      });
+      return;
+    }
+
+    const duplicateKey = (quote) =>
+      `${String(quote.text || '').trim().toLowerCase()}|${String(quote.author || '')
+        .trim()
+        .toLowerCase()}`;
+    const seen = new Set(quotes.map(duplicateKey));
+    const stamp = Date.now();
+    const incoming = [];
+    let skipped = 0;
+
+    parsed.quotes.forEach((quote, index) => {
+      const key = duplicateKey(quote);
+      if (seen.has(key)) {
+        skipped += 1;
+        return;
+      }
+      seen.add(key);
+      incoming.push({ id: `${stamp}-${index}`, ...quote });
+    });
+
+    if (incoming.length === 0) {
+      setLibraryNotice({
+        tone: 'ok',
+        message: `All ${skipped} quote${skipped === 1 ? ' is' : 's are'} already in your library.`
+      });
+      return;
+    }
+
+    setQuotes((prev) => [...incoming, ...prev]);
+    setLibraryNotice({
+      tone: 'ok',
+      message: `Added ${incoming.length} quote${incoming.length === 1 ? '' : 's'}${
+        skipped ? `, skipped ${skipped} already saved` : ''
+      }.`
+    });
   };
 
   const openShare = (quote) => {
@@ -177,6 +258,16 @@ export default function App() {
         <ShareSheet quote={selectedQuote} open={isShareOpen} onClose={() => setIsShareOpen(false)} />
       )}
 
+      <input
+        ref={importInputRef}
+        type="file"
+        accept=".md,.markdown,text/markdown,text/plain"
+        onChange={handleImportLibrary}
+        style={{ display: 'none' }}
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+
       <Sheet open={isMenuOpen && !!selectedQuote} onClose={closeMenu} label="Quote options">
         {selectedQuote && !confirmingDelete && (
           <>
@@ -223,6 +314,38 @@ export default function App() {
               <Share2 size={18} aria-hidden="true" />
               Share and customise
             </button>
+
+            <span className="label-caps" style={{ marginTop: 'var(--space-1)' }}>
+              Library backup
+            </span>
+
+            <button
+              type="button"
+              className="sheet__row"
+              onClick={handleExportLibrary}
+            >
+              <Download size={18} aria-hidden="true" />
+              Export all quotes (.md)
+            </button>
+
+            <button
+              type="button"
+              className="sheet__row"
+              onClick={() => importInputRef.current?.click()}
+            >
+              <Upload size={18} aria-hidden="true" />
+              Import quotes from .md
+            </button>
+
+            {libraryNotice && (
+              <p
+                className="sheet__note"
+                role="status"
+                style={libraryNotice.tone === 'error' ? { color: 'var(--danger)' } : undefined}
+              >
+                {libraryNotice.message}
+              </p>
+            )}
 
             <button
               type="button"
